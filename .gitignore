@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.ipnyb_checkpoints/
+.pytest_cache/
+*.pyc
+traking/
+artifacts/
+*.zip
+-env
