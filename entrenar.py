@@ -9,6 +9,8 @@ import subprocess
 import numpy as np 
 import pandas as pd 
 from sklearn.model_selection import KFold, cross_val_score, train_test_split
+import mlflow
+import mlflow.sklearn
 
 from modelo import SEED, ENTRADAS, EJEMPLO,URL_AUTOS, construir_pipeline
 
@@ -31,6 +33,7 @@ def entrenar(nombre,vecinos):
     for columna in ejemplo.columns.difference(["origin"]):
         ejemplo[columna] = ejemplo[columna].astype(float)
 
+
     return pipeline, maes, digest, ejemplo
 
 if __name__ == "__main__":
@@ -39,7 +42,40 @@ if __name__ == "__main__":
     parser.add_argument("--vecinos", type=int, default=5, help="Número de vecinos para KNN (solo si nombre es 'knn').")
     args = parser.parse_args()
 
-    pipeline, maes, digest, ejemplo = entrenar(args.modelo, args.vecinos)
+    mlflow.set_tracking_uri("http://127.0.0.1:5000")
+    mlflow.set_experiment("Sesion 16: Auto MPG")
+
+    with mlflow.start_run() as run:
+        pipeline, maes, digest, ejemplo = entrenar(args.modelo, args.vecinos)
+        parametros = {"modelo": args.modelo, "vecinos": args.vecinos if args.modelo == "knn" else None}
+        if args.modelo == "knn":
+            parametros["vecinos"] = args.vecinos
+        mlflow.log_params(parametros)
+        mlflow.log_metric("mae_cv", float(maes.mean()),"std_cv", float(maes.std()))
+
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        mlflow.set_tag("git_commit", commit, "datos_sha256", digest)
+        mlflow.log_dict({"mae_for_fold": maes.tolist()}, "cv.json")
+
+        info = mlflow.sklearn.log_model(
+            pipeline, name = "pipeline", code_path=["modelo.py"], input_example=ejemplo,pip_requirements="[requirements.txt]"
+            )
+
+        candidato = {
+            "run_id": run.info.run_id,
+            "model_url": info.model_uri,
+            "parametros": parametros,
+            "mae_cv": float(maes.mean()),
+            "datos_sha256": digest,
+            "git_commit": commit,
+            "prediccion_control": float(pipeline.predict(ejemplo)[0])
+        }
+
+    Path("artifacts").mkdir(exist_ok=True)
+    ruta = Path("artifacts") / f"{args.modelo}_{args.vecinos}.json"
+    ruta.write_text(json.dumps(candidato, indent=2))
+    print("Candidato:", ruta)
+
 
     print({"modelo": args.modelo, "vecinos": args.vecinos if args.modelo == "knn" else None, "mae_cv": float(maes.mean()), "desviacion": float(maes.std())})
 
