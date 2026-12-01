@@ -60,7 +60,7 @@ if __name__ == "__main__":
         info = mlflow.sklearn.log_model(
             pipeline,
             name="pipeline",
-            code_path=["modelo.py"],
+            code_paths=["modelo.py"],
             input_example=ejemplo,
             pip_requirements="requirements.txt",
         )
