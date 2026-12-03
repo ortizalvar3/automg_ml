@@ -1,9 +1,7 @@
 import json
 import shutil
-import tempfile
 from pathlib import Path
 
-import mlflow
 import mlflow.artifacts
 import mlflow.sklearn
 import numpy as np
@@ -11,41 +9,30 @@ import pandas as pd
 
 from modelo import EJEMPLO
 
-RUTA_SELECCION = Path("seleccion.json")
-DESTINO = Path("artifacts/modelo_seleccionado")
 
-
-def leer_seleccion():
-    return json.loads(RUTA_SELECCION.read_text())
-
-
-def carga_modelo():
-    """Carga el modelo descargado y comprueba que es el seleccionado."""
-    seleccion = leer_seleccion()
-    ruta_copia = DESTINO / "seleccion.json"
-    if not ruta_copia.exists():
-        raise RuntimeError(f"No hay modelo descargado en {DESTINO}. Ejecuta primero este script como principal.")
-    copia = json.loads(ruta_copia.read_text())
-
+def cargar_modelo():
+    destino = Path("artifacts/modelo_seleccionado")
+    seleccion = json.loads(Path("seleccion.json").read_text())
+    copia = json.loads((destino / "seleccion.json").read_text())
     if copia["run_id"] != seleccion["run_id"]:
-        raise RuntimeError(f"El modelo descargado no coincide con el seleccionado: {copia['run_id']} vs {seleccion['run_id']}")
-
-    modelo = mlflow.sklearn.load_model(str(DESTINO))
+        raise RuntimeError("La exportación corresponde a otra selección")
+    modelo = mlflow.sklearn.load_model(str(destino))
     control = float(modelo.predict(pd.DataFrame([EJEMPLO]))[0])
-
     if not np.isclose(control, seleccion["prediccion_control"], rtol=1e-9, atol=1e-9):
-        raise RuntimeError(f"La predicción de control no coincide: {control} vs {seleccion['prediccion_control']}")
+        raise RuntimeError("La predicción de control no coincide")
     return modelo, seleccion
 
 
 if __name__ == "__main__":
-    seleccion = leer_seleccion()
-    if not DESTINO.exists():
+    seleccion = json.loads(Path("seleccion.json").read_text())
+    destino = Path("artifacts/modelo_seleccionado")
+    if not destino.exists():
         mlflow.set_tracking_uri("http://127.0.0.1:5000")
-        with tempfile.TemporaryDirectory() as tmp:
-            origen = mlflow.artifacts.download_artifacts(artifact_uri=seleccion["model_uri"], dst_path=tmp)
-            shutil.copytree(origen, DESTINO, dirs_exist_ok=True)
-        (DESTINO / "seleccion.json").write_text(json.dumps(seleccion, indent=4))
-
-    modelo, seleccion = carga_modelo()
+        origen = mlflow.artifacts.download_artifacts(
+            artifact_uri=seleccion["model_uri"], dst_path="artifacts"
+        )
+        shutil.copytree(origen, destino)
+    if not (destino / "seleccion.json").exists():
+        (destino / "seleccion.json").write_text(json.dumps(seleccion))
+    modelo, seleccion = cargar_modelo()
     print(modelo.predict(pd.DataFrame([EJEMPLO])), seleccion["run_id"])
